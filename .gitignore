@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+venv/
+env/
+ENV/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Output artifacts (ignore the timestamped user takes...)
+awen_unzipping_*.mp4
+awen_unzipping_W3_*.mp4
+awen_unzipping_tree_*.png
+
+# ...but DO keep the canonical demo media in docs/
+!docs/
+!docs/**
+
+# Local model files / large data not meant for the repo
+*.gguf
+*.bin
+*.pkl
+faiss_index_*
+
+# OS
+desktop.ini

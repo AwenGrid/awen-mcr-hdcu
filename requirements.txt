@@ -1,0 +1,31 @@
+# Awen Grid -- Unzipping Horizon Viewer
+# Python 3.11 recommended.  Tested on Python 3.11.8 / Windows 11 / RTX 4070.
+#
+# Install with:
+#   py -3.11 -m pip install --user -r requirements.txt
+#   py -3.11 -m pip install --user torch torchvision --index-url https://download.pytorch.org/whl/cu124
+#
+# (PyTorch is listed separately because it requires the CUDA-specific index URL.)
+
+# Core math
+numpy>=1.26.0
+numpy-quaternion>=2024.0.4
+
+# CUDA accelerated arrays
+cupy-cuda12x>=12.3.0
+
+# Visualization
+matplotlib>=3.8.0
+vispy>=0.14.0
+PyQt6>=6.6.0
+
+# Recording
+imageio>=2.34.0
+imageio-ffmpeg>=0.4.9
+
+# Audio-reactive mode (optional)
+sounddevice>=0.4.6
+
+# Utilities
+psutil>=5.9.0
+pyqtgraph>=0.13.3 
