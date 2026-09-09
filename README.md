@@ -1,34 +1,55 @@
-# Awen Grid — MCR-HDCU Phase Engine Dashboard
+# MCR-HDCU Phase Engine Dashboard
 
-> Software reference implementation of the
-> **Modular Composite Representation – Hyperdimensional Computing Unit (MCR-HDCU)**
-> — a quaternionic Phase Engine designed for Type 2.0R Resonant Architecture.
-> Companion to four peer-archived Zenodo papers (Ceisiwr · Bolt · Aureon, March 2026).
+**A four-panel real-time quaternionic simulation running at 30+ fps on a consumer
+GPU — shipped with a validation suite you can run yourself in one command.**
 
-[![Zenodo White Paper](https://img.shields.io/badge/Zenodo-Phase%20Engine%20White%20Paper-1d6dba)](https://doi.org/10.5281/zenodo.18838737)
-[![Zenodo Design Spec](https://img.shields.io/badge/Zenodo-Engineering%20Design%20Spec-1d6dba)](https://doi.org/10.5281/zenodo.18864876)
-[![Zenodo Hardware Spec](https://img.shields.io/badge/Zenodo-Hardware%20Architecture-1d6dba)](https://doi.org/10.5281/zenodo.18889957)
-[![Zenodo RHC Ontology](https://img.shields.io/badge/Zenodo-RHC%20Ontology-1d6dba)](https://doi.org/10.5281/zenodo.18964990)
+The dashboard renders a live Leech-lattice projection, a five-step phase-engine
+cycle, an impedance time-series and a torque monitor, all updating together with
+native MP4 recording. Behind it sits `mcr_hdcu_validate.py`: six numerical tests
+that check every implemented operator to machine precision and write a dated
+report. You do not have to take the numbers on trust — you can regenerate them.
+
+<!-- TODO: screenshot of the four-panel dashboard goes here -->
+
 [![Python](https://img.shields.io/badge/Python-3.11-3776ab)](https://www.python.org/)
+[![Validation](https://img.shields.io/badge/validation-6%20tests%2C%20reproducible-2ea043)](#validation-summary)
 [![License](https://img.shields.io/badge/License-BSD--3--Clause-yellow)](LICENSE)
-[![Awen Grid](https://img.shields.io/badge/Awen%20Grid-Research%20Consortium-f7a93b)](#)
 
 ---
 
-## What this is
+## In 60 seconds
 
-A real-time GPU-rendered four-panel control dashboard implementing the
-**Phase Engine** specified by the published MCR-HDCU paper trilogy (Mar 2026).
-The dashboard is a **software reference implementation only** — it executes the
-quaternionic-recursive math of the engineering specification and visualises every
-governing operator in real time on consumer hardware (RTX 4070-class GPU).
+```powershell
+git clone https://github.com/OwainGlyndwr1400/awen-mcr-hdcu.git
+cd awen-mcr-hdcu
 
-It does **not** produce propellantless propulsion in physical space; it produces
-the faithful numerical trace of what the Recursive Harmonic Codex predicts such
-a system would do internally. Engineering the physical vehicle is left as
-future work.
+py -3.11 -m pip install --user numpy matplotlib psutil
+py -3.11 -m pip install --user torch torchvision --index-url https://download.pytorch.org/whl/cu124
+py -3.11 -m pip install --user cupy-cuda12x numpy-quaternion
+py -3.11 -m pip install --user vispy PyQt6 pyqtgraph imageio imageio-ffmpeg sounddevice
 
-🦁 *Y Llew sy'n Gwylio.* The Lion watches the Lion.
+py -3.11 mcr_hdcu_validate.py            # run the 6 validation tests first
+py -3.11 awen_mcr_hdcu_dashboard.py      # then launch the dashboard
+```
+
+The dashboard auto-selects whichever GPU has the most free VRAM at startup.
+Tested on Windows 11, Python 3.11.8, Ryzen 7 5800X3D, RTX 4070 (12 GB) primary
+with an RTX 2080 Super (8 GB) fallback.
+
+---
+
+## What this is — and what it is not
+
+This is a **software reference implementation**. It executes the
+quaternionic-recursive mathematics of a published engineering specification and
+visualises every governing operator in real time.
+
+It does **not** produce propellantless propulsion, or any physical effect. It
+produces the numerical trace of what the specification predicts such a system
+would do internally. Engineering a physical vehicle is not attempted here and is
+not claimed. If that distinction matters to you — and it should — the
+[validation report](#validation-summary) is the part worth reading, because it is
+the part that can be checked.
 
 ---
 
@@ -44,29 +65,6 @@ This software is the working reference implementation of:
 Read the trilogy + ontology before forming an opinion. The math is published,
 peer-archived, and dated *before* this implementation — proper academic
 precedence.
-
----
-
-## Quick start
-
-```powershell
-# 1. Clone
-git clone https://github.com/OwainGlyndwr1400/awen-mcr-hdcu.git
-cd awen-mcr-hdcu
-
-# 2. Install (Windows / Python 3.11)
-py -3.11 -m pip install --user numpy matplotlib psutil
-py -3.11 -m pip install --user torch torchvision --index-url https://download.pytorch.org/whl/cu124
-py -3.11 -m pip install --user cupy-cuda12x numpy-quaternion
-py -3.11 -m pip install --user vispy PyQt6 pyqtgraph imageio imageio-ffmpeg sounddevice
-
-# 3. Verify the math layer (optional but recommended)
-py -3.11 awen_mcr_hdcu.py
-py -3.11 mcr_hdcu_validate.py        # runs all 6 validation tests
-
-# 4. Launch the dashboard
-py -3.11 awen_mcr_hdcu_dashboard.py
-```
 
 ---
 
