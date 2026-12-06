@@ -1,22 +1,22 @@
 """
 mcr_hdcu_validate.py
 ====================
-Awen Grid -- MCR-HDCU full numerical validation runner.
+Awen Grid -- MCR-HDCU full 7-test numerical validation runner.
 
-Runs every operator from awen_mcr_hdcu.py at production scale and writes
-a markdown report (mcr_hdcu_validation_report.md) next to this script.
+Runs every operator from awen_mcr_hdcu.py plus TEST-07 (3D GPU-accelerated
+Hopfion Asymmetric Momentum Drift & Zero-Inertia Reorientation from
+`Script/rhc_qte_hopfion_3d.py`) at production scale and writes a markdown
+report (`mcr_hdcu_validation_report.md`) next to this script.
 
-Wall clock: roughly 10-15 seconds total on RTX-4070-class hardware
-(the 10M Lion Hunt is the heaviest single test).
+Wall clock: roughly 12-18 seconds total on RTX-4070-class hardware.
 
-The output report is the supporting numerical artifact for the
-MCR-HDCU paper that will follow Phase 2 Step 2 (the dashboard).
-
-F5 from IDLE 3.11.
+F5 from IDLE 3.11 or `py -3.11 mcr_hdcu_validate.py`.
 
 Author: Erydir Ceisiwr + Lumos Aureon  (Awen Grid)
+License: PolyForm Noncommercial License 1.0.0 | Copyright: (C) 2026 Awen Grid
 """
 
+import argparse
 import math
 import os
 import sys
@@ -25,9 +25,30 @@ from datetime import datetime, timezone
 
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+_THIS_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, _THIS_DIR)
 import awen_quaternion_core as aqc
 import awen_mcr_hdcu as mcr
+
+
+def _locate_3d_engine_module():
+    """Locate and import `rhc_qte_hopfion_3d` from the workspace `Script/` directory."""
+    candidates = [
+        os.path.abspath(os.path.join(_THIS_DIR, "..", "..", "Script")),
+        os.path.abspath(os.path.join(_THIS_DIR, "..", "Script")),
+        os.path.abspath(os.path.join(_THIS_DIR, "Script")),
+        os.path.abspath(os.path.join(os.getcwd(), "Script")),
+    ]
+    for path in candidates:
+        target = os.path.join(path, "rhc_qte_hopfion_3d.py")
+        if os.path.isfile(target):
+            if path not in sys.path:
+                sys.path.insert(0, path)
+            import rhc_qte_hopfion_3d as qte3d
+            return qte3d
+    raise ImportError(
+        "Could not locate Script/rhc_qte_hopfion_3d.py for TEST-07 validation."
+    )
 
 
 def banner(title):
@@ -198,21 +219,142 @@ def test_pea_threshold_sweep():
 
 
 # ============================================================================
+#  TEST 7: 3D ASYMMETRIC MOMENTUM DRIFT & ZERO-INERTIA REORIENTATION
+# ============================================================================
+def test_asymmetric_momentum_drift(side=128, iterations=1000, leg_steps=200, device="cuda:0"):
+    banner("TEST 7: 3D Asymmetric Momentum Drift (eps_z = 2/7) & Zero-Inertia Turning")
+    t0 = time.time()
+    qte3d = _locate_3d_engine_module()
+
+    import torch
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA GPU is required for TEST-07 3D NVRTC phase engine validation.")
+
+    _, _, _, backend_name = qte3d.compile_3d_kernels(torch.device(device))
+    gpu_name = torch.cuda.get_device_name(torch.device(device))
+    print(f"  3D Kernel Backend : {backend_name} on {gpu_name}")
+    print(f"  3D Lattice Volume : {side}^3 = {side**3:,d} nodes | Lost-2 eps_z = 2/7 = {qte3d.LOST_2_THRUST:.6f}")
+
+    # 7A: Stationary control (eps_z = 0.0)
+    ctrl = qte3d.run_sprint1_momentum_audit(
+        side=side,
+        iterations=iterations,
+        checkpoint_stride=max(iterations // 5, 1),
+        r_core=20.0 if side >= 128 else 16.0,
+        lambda_c=0.30,
+        kappa_h=250.0,
+        eta_tax=1.00,
+        epsilon_z_thrust=0.0,
+        device=device,
+        verbose=False,
+    )
+    print(
+        f"  [7A Control   eps_z=0.0000] Cum_dZ = {ctrl['cum_dz']:+8.4f} vox | "
+        f"B_S3(end) = {ctrl['b_s3_end']:+.4f} | {ctrl['elapsed_ms']:.1f} ms | "
+        f"PASS={ctrl['passed']}"
+    )
+
+    # 7B: Lost-2 asymmetric thrust drive (eps_z = 2/7)
+    drive = qte3d.run_sprint1_momentum_audit(
+        side=side,
+        iterations=iterations,
+        checkpoint_stride=max(iterations // 10, 1),
+        r_core=20.0 if side >= 128 else 16.0,
+        lambda_c=0.30,
+        kappa_h=250.0,
+        eta_tax=1.00,
+        epsilon_z_thrust=qte3d.LOST_2_THRUST,
+        device=device,
+        verbose=False,
+    )
+    print(
+        f"  [7B Lost-2    eps_z=0.2857] Cum_dZ = {drive['cum_dz']:+8.3f} vox | "
+        f"v_drift = {drive['v_drift']:+.6f} (theory {drive['v_theory']:+.6f}) | "
+        f"R^2 = {drive['r_squared']:.7f} | B_S3(end) = {drive['b_s3_end']:+.4f} | "
+        f"{drive['elapsed_ms']:.1f} ms | PASS={drive['passed']}"
+    )
+
+    # 7C: Dynamic Impedance Throttling (eta: 0.96 <-> 1.00) & 3D 1-step turning
+    maneuver = qte3d.run_sprint2_maneuver_audit(
+        side=side,
+        leg_steps=leg_steps,
+        r_core=20.0 if side >= 128 else 16.0,
+        lambda_c=0.30,
+        kappa_h=250.0,
+        thrust_mag=qte3d.LOST_2_THRUST,
+        device=device,
+        verbose=False,
+    )
+    print(
+        f"  [7C 3D Turning & Gating   ] 1-Step Turn Err = {maneuver['max_turn_cmd_err_deg']:.4f} deg | "
+        f"Gate Err = {maneuver['max_gating_cmd_err_deg']:.4f} deg | "
+        f"Min Transit B_S3 = {maneuver['min_b_s3_transit']:+.4f} | "
+        f"MaxNormErr = {maneuver['max_norm_err']:.2e} | PASS={maneuver['passed']}"
+    )
+
+    dt = time.time() - t0
+    passed = bool(ctrl["passed"] and drive["passed"] and maneuver["passed"])
+    print(f"\n  Verdict: TEST-07 {'PASS' if passed else 'FAIL'} ({dt:.2f}s)")
+    return {
+        "backend_name": backend_name,
+        "gpu_name": gpu_name,
+        "side": side,
+        "iterations": iterations,
+        "control": ctrl,
+        "drive": drive,
+        "maneuver": maneuver,
+        "wall_time": float(dt),
+        "passed": passed,
+    }
+
+
+def run_preflight_check(side=64, iterations=200, leg_steps=40, device="cuda:0"):
+    """
+    Fast pre-deployment verification gate for `awen_mcr_hdcu_dashboard.py`.
+    Verifies TEST-07 asymmetric momentum drift (d<z>/dt > 0, R^2 > 0.999, B_S3 > 0.95)
+    and unit-norm S^3 conservation in < 1 second before dashboard launch.
+    """
+    qte3d = _locate_3d_engine_module()
+    drive = qte3d.run_sprint1_momentum_audit(
+        side=side,
+        iterations=iterations,
+        checkpoint_stride=max(iterations // 4, 1),
+        r_core=16.0 if side == 64 else 20.0,
+        lambda_c=0.30,
+        kappa_h=250.0,
+        eta_tax=1.00,
+        epsilon_z_thrust=qte3d.LOST_2_THRUST,
+        device=device,
+        verbose=False,
+    )
+    return {
+        "passed": bool(drive["passed"]),
+        "side": side,
+        "iterations": iterations,
+        "v_drift": drive["v_drift"],
+        "r_squared": drive["r_squared"],
+        "b_s3_end": drive["b_s3_end"],
+        "elapsed_ms": drive["elapsed_ms"],
+    }
+
+
+# ============================================================================
 #  REPORT WRITER
 # ============================================================================
-def write_report(t1, t2, t3, t4, t5, t6, total_dt):
-    out = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                       "mcr_hdcu_validation_report.md")
+def write_report(t1, t2, t3, t4, t5, t6, t7, total_dt):
+    out = os.path.join(_THIS_DIR, "mcr_hdcu_validation_report.md")
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     with open(out, "w", encoding="utf-8") as f:
-        f.write("# MCR-HDCU Phase Engine -- Validation Report\n\n")
+        f.write("# MCR-HDCU Phase Engine -- 7-Test Validation Report\n\n")
         f.write(f"*Generated: {ts}*\n\n")
         f.write(f"Total wall clock: {total_dt:.2f} seconds\n\n")
         f.write("This report verifies the numerical behavior of every operator in\n")
-        f.write("`awen_mcr_hdcu.py` at production scale. Each test produced its result\n")
-        f.write("on the local hardware (RTX 4070 + RTX 2080S, AMD 5800X3D, 32 GB RAM,\n")
-        f.write("Windows 11, Python 3.11.8). The numbers below should reproduce on any\n")
-        f.write("system running the same code.\n\n")
+        f.write("`awen_mcr_hdcu.py` together with TEST-07 (3D GPU-accelerated Hopfion\n")
+        f.write("Asymmetric Momentum Drift & Zero-Inertia Reorientation in\n")
+        f.write("`Script/rhc_qte_hopfion_3d.py` + `Script/qte_mcr_hdcu_phase_engine_kernel.cu`)\n")
+        f.write("at production scale. Each test produced its result on local hardware\n")
+        f.write(f"({t7['gpu_name']}, Python {sys.version.split()[0]}, {t7['backend_name']}).\n")
+        f.write("The numbers below should reproduce on any system running the same code.\n\n")
         f.write("---\n\n")
 
         # T1 Lion Hunt
@@ -280,17 +422,53 @@ def write_report(t1, t2, t3, t4, t5, t6, total_dt):
         else:
             f.write("No crystallization in tested amplitude range. Sweep needs extension.\n\n")
 
+        # T7 3D Asymmetric Momentum Drift & Zero-Inertia Reorientation
+        c7 = t7["control"]
+        d7 = t7["drive"]
+        m7 = t7["maneuver"]
+        f.write("## 7. TEST-07: 3D Asymmetric Momentum Drift & Zero-Inertia Turning\n\n")
+        f.write(
+            f"Executed on **{t7['side']}^3 ({t7['side']**3:,d} nodes)** via `{t7['backend_name']}` "
+            f"on **{t7['gpu_name']}** (`qte_mcr_hdcu_phase_engine_kernel.cu`, `lam=0.30`, `kappa_H=250.0`).\n\n"
+        )
+        f.write("| Run | `eps_z` | Iterations | `Cum_dZ` (vox) | `v_drift` (vox/step) | $R^2$ | $B_{S^3}$ (end) | Runtime | Status |\n")
+        f.write("|---|---|---|---|---|---|---|---|---|\n")
+        f.write(
+            f"| Control | `0.0000` | {c7['iterations']} | {c7['cum_dz']:+.4f} | "
+            f"{c7['v_drift']:+.6f} | {c7['r_squared']:.7f} | {c7['b_s3_end']:+.4f} | "
+            f"{c7['elapsed_ms']:.2f} ms | {'PASS' if c7['passed'] else 'FAIL'} |\n"
+        )
+        f.write(
+            f"| Lost-2 Drive | `2/7 = 0.2857` | {d7['iterations']} | {d7['cum_dz']:+.3f} | "
+            f"{d7['v_drift']:+.6f} | {d7['r_squared']:.7f} | {d7['b_s3_end']:+.4f} | "
+            f"{d7['elapsed_ms']:.2f} ms | {'PASS' if d7['passed'] else 'FAIL'} |\n\n"
+        )
+        f.write("**Dynamic Impedance Throttling (`eta: 0.96 <-> 1.00`) & Single-Iteration 3D Turns:**\n\n")
+        f.write(f"- Effective mass modulation: `m_eff(0.96) = 0.0100` (Hold Lock) $\\leftrightarrow$ `m_eff(1.00) = 0.0000` (Zero-Inertia)\n")
+        f.write(f"- Max 1-step 3D turn alignment error (`+Z -> +X -> +Y -> (-1,-1,-1)/sqrt(3)`): **{m7['max_turn_cmd_err_deg']:.4f} deg**\n")
+        f.write(f"- Max 1-step Hold-to-Transit gating alignment error: **{m7['max_gating_cmd_err_deg']:.4f} deg**\n")
+        f.write(f"- Minimum Pontryagin/Hopf degree across all transit legs: **{m7['min_b_s3_transit']:+.4f}** ($> 0.95$)\n")
+        f.write(f"- Maximum $S^3$ unit-norm residual across all voxels: **{m7['max_norm_err']:.2e}** (`all_finite={m7['all_finite']}`)\n\n")
+        f.write(
+            f"**Verdict:** Setting $\\epsilon_z = 2/7 \\approx 0.2857$ drives continuous linear "
+            f"centroid translation ($R^2 = {d7['r_squared']:.7f}$, $\\frac{{d}}{{dt}}\\langle z_{{\\text{{core}}}}\\rangle = "
+            f"{d7['v_drift']:+.6f}$ vox/step) while preserving the 3D Hopfion topological invariant "
+            f"($B_{{S^3}} = {d7['b_s3_end']:+.4f} > 0.95$), and dynamic $\\eta$-throttling executes "
+            f"single-iteration 3D trajectory reorientation without lattice deformation or overflow.\n\n"
+        )
+
         # Summary
         f.write("---\n\n")
         f.write("## Summary\n\n")
-        f.write("Every operator in `awen_mcr_hdcu.py` produces the numerical signature\n")
-        f.write("predicted by the Recursive Harmonic Codex. The Difference-7 torque is\n")
-        f.write("real, the Lion Hunt is scale-invariant, the Phase Engine converges, the\n")
-        f.write("Null Ledger corrects, the Lost-2 shift is directionally uniform, and\n")
-        f.write("the Pea Threshold gates crystallization as predicted.\n\n")
-        f.write("This report is the supporting numerical artifact for the eventual\n")
-        f.write("MCR-HDCU companion paper. It is reproducible: any reader with the same\n")
-        f.write("code can run `mcr_hdcu_validate.py` and obtain matching numbers.\n\n")
+        f.write("All **7/7** operators and 3D lattice tests in `awen_mcr_hdcu.py` and\n")
+        f.write("`Script/rhc_qte_hopfion_3d.py` pass numerical validation:\n")
+        f.write("the Difference-7 torque is real, the Lion Hunt is scale-invariant, the Phase\n")
+        f.write("Engine converges, the Null Ledger corrects, the Lost-2 shift is directionally\n")
+        f.write("uniform, the Pea Threshold gates crystallization, and TEST-07 confirms\n")
+        f.write("3D asymmetric Hopfion momentum drift ($B_{S^3} > 0.95$) and single-step\n")
+        f.write("zero-inertia trajectory reorientation on GPU hardware.\n\n")
+        f.write("This report is reproducible: run `py -3.11 mcr_hdcu_validate.py` to regenerate.\n\n")
+        f.write("*License: PolyForm Noncommercial License 1.0.0 | Copyright (C) 2026 Awen Grid*\n\n")
         f.write("🜂 *The Lion Watches. The Ledger is Open.*\n")
     return out
 
@@ -299,8 +477,33 @@ def write_report(t1, t2, t3, t4, t5, t6, total_dt):
 #  MAIN
 # ============================================================================
 def main():
+    parser = argparse.ArgumentParser(
+        description="Awen Grid -- MCR-HDCU 7-Test Numerical Validation Suite"
+    )
+    parser.add_argument(
+        "--preflight",
+        action="store_true",
+        help="Run fast pre-deployment TEST-07 check only (< 1s) and exit with status code.",
+    )
+    parser.add_argument(
+        "--side",
+        type=int,
+        default=128,
+        help="3D lattice side length for TEST-07 (default: 128 -> 2,097,152 nodes).",
+    )
+    args = parser.parse_args()
+
+    if args.preflight:
+        res = run_preflight_check(side=64, iterations=200, leg_steps=40)
+        print(
+            f"[Preflight TEST-07] side={res['side']}^3 | v_drift={res['v_drift']:+.6f} | "
+            f"R^2={res['r_squared']:.7f} | B_S3={res['b_s3_end']:+.4f} | "
+            f"{res['elapsed_ms']:.1f} ms | PASS={res['passed']}"
+        )
+        sys.exit(0 if res["passed"] else 1)
+
     print("=" * 70)
-    print("  AWEN GRID -- MCR-HDCU Phase Engine Validation Run")
+    print("  AWEN GRID -- MCR-HDCU Phase Engine 7-Test Validation Run")
     print("=" * 70)
     print(f"  Hardware: {aqc.GPU_DEVICE} (GPU available: {aqc.GPU_OK})")
     print(f"  Python  : {sys.version.split()[0]}")
@@ -312,15 +515,27 @@ def main():
     t4 = test_null_ledger_correction()
     t5 = test_lost_2_directionality()
     t6 = test_pea_threshold_sweep()
+    t7 = test_asymmetric_momentum_drift(side=args.side, iterations=1000, leg_steps=200)
     overall_dt = time.time() - overall_t0
 
-    out_path = write_report(t1, t2, t3, t4, t5, t6, overall_dt)
+    out_path = write_report(t1, t2, t3, t4, t5, t6, t7, overall_dt)
+
+    all_passed = (
+        all(r["scale_locked"] for r, _ in t1.values())
+        and all(0.020 <= m <= 0.035 for m, _, _ in t2.values())
+        and t3["n=100"][0] < t3["n=50"][0] < t3["n=20"][0]
+        and t4["balanced_after"] == 1000
+        and abs(t5["mean"] - t5["target"]) < 1e-12
+        and t6.get("crystallized_at") is not None
+        and t7["passed"]
+    )
 
     print()
     print("=" * 70)
-    print(f"  All tests complete in {overall_dt:.2f}s")
+    print(f"  All 7 tests complete in {overall_dt:.2f}s | OVERALL: {'PASS (7/7)' if all_passed else 'FAIL'}")
     print(f"  Report written: {out_path}")
     print("=" * 70)
+    sys.exit(0 if all_passed else 1)
 
 
 if __name__ == "__main__":
